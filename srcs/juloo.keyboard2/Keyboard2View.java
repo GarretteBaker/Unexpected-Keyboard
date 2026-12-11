@@ -149,6 +149,15 @@ public class Keyboard2View extends View
     set_fake_ptr_latched(_compose_key, KeyValue.COMPOSE, pending, false);
   }
 
+  /** Show the voice typing key as activated while dictation is ongoing. */
+  public void set_dictation_state(boolean on)
+  {
+    if (_keyboard == null)
+      return;
+    KeyValue kv = KeyValue.getKeyByName("voice_typing");
+    set_fake_ptr_latched(_keyboard.findKeyWithValue(kv), kv, on, true);
+  }
+
   /** Called from [Keybard2.onUpdateSelection].  */
   public void set_selection_state(boolean selection_state)
   {

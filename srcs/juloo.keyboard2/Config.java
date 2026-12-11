@@ -91,6 +91,10 @@ public final class Config
   public boolean next_word_suggestions;
   /** Write every touch to a file on the device. */
   public boolean touch_log;
+  /** Address of the dictation server, see [Dictation]. Empty to use the
+      voice input method of the system. */
+  public String dictation_url;
+  public String dictation_token;
 
   // Dynamically set
   /** Configuration options implied by the connected editor. */
@@ -226,6 +230,8 @@ public final class Config
     touch_dynamic_targets = _prefs.getBoolean("touch_dynamic_targets", true);
     next_word_suggestions = _prefs.getBoolean("next_word_suggestions", true);
     touch_log = _prefs.getBoolean("touch_log", false);
+    dictation_url = _prefs.getString("dictation_url", "").trim();
+    dictation_token = _prefs.getString("dictation_token", "").trim();
     float screen_width_dp = dm.widthPixels / dm.density;
     wide_screen = screen_width_dp >= WIDE_DEVICE_THRESHOLD;
     split_layout = get_split_layout();

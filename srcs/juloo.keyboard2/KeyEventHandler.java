@@ -115,6 +115,7 @@ public final class KeyEventHandler
   {
     if (key == null)
       return;
+    _recv.before_key_up(key);
     _next_last_action = LastAction.OTHER;
     Pointers.Modifiers old_mods = _mods;
     update_meta_state(mods);
@@ -186,6 +187,23 @@ public final class KeyEventHandler
     last_replaced_word = old;
     last_replacement_word_len = text.length();
     _next_last_action = LastAction.SUGGESTION_ENTERED;
+  }
+
+  /** Whether a space is needed between the text before the cursor and text
+      that is about to be inserted. */
+  public boolean needs_space_before()
+  {
+    StringBuilder b = _typedword._before;
+    if (!_typedword._before_valid || b.length() == 0)
+      return false;
+    char c = b.charAt(b.length() - 1);
+    return !Character.isWhitespace(c) && "([{\"'/-".indexOf(c) < 0;
+  }
+
+  /** Enter text that was dictated. It replaces the composing text. */
+  public void dictated(String text)
+  {
+    send_text(text);
   }
 
   @Override
@@ -637,6 +655,8 @@ public final class KeyEventHandler
   public static interface IReceiver extends Suggestions.Callback
   {
     public void handle_event_key(KeyValue.Event ev);
+    /** Called before a key is handled. */
+    public void before_key_up(KeyValue key);
     public void set_shift_state(boolean state, boolean lock);
     public void set_compose_pending(boolean pending);
     public void selection_state_changed(boolean selection_is_ongoing);

@@ -26,6 +26,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import juloo.cdict.Cdict;
+import android.widget.Toast;
+import juloo.keyboard2.dictation.Dictation;
+import juloo.keyboard2.dictation.MicrophonePermissionActivity;
 import juloo.keyboard2.dict.Dictionaries;
 import juloo.keyboard2.dict.DictionariesActivity;
 import juloo.keyboard2.dict.DictionarySwitcher;
@@ -56,6 +59,12 @@ public class Keyboard2 extends InputMethodService
   private Config _config;
 
   private FoldStateTracker _foldStateTracker;
+
+  private Dictation _dictation;
+  /** Whether the composing text is a partial dictation. */
+  private boolean _dictation_composing = false;
+  /** Whether the current utterance must be preceded by a space. */
+  private boolean _dictation_space = false;
 
   /** Layout currently visible before it has been modified. */
   KeyboardData current_layout_unmodified()
@@ -143,6 +152,7 @@ public class Keyboard2 extends InputMethodService
     Receiver recvr = this.new Receiver();
     _suggestions = new Suggestions(recvr, _config, getAssets());
     _keyeventhandler = new KeyEventHandler(_config, recvr, _suggestions);
+    _dictation = new Dictation(this, _handler, recvr);
     KeyValue.Stateful._handler = recvr;
     _config.handler = _keyeventhandler;
     prefs.registerOnSharedPreferenceChangeListener(this);
@@ -376,6 +386,7 @@ public class Keyboard2 extends InputMethodService
   public void onFinishInputView(boolean finishingInput)
   {
     super.onFinishInputView(finishingInput);
+    _dictation.cancel();
     _keyboard_layout_view.reset();
     _config.touch_store.save(_config.touch_model);
     _config.touch_store.close_log();
@@ -439,7 +450,35 @@ public class Keyboard2 extends InputMethodService
   }
 
   /** Not static */
-  public class Receiver implements KeyEventHandler.IReceiver,
+  /** Keep the partial dictation as text. */
+  void end_dictation_composing()
+  {
+    InputConnection ic = getCurrentInputConnection();
+    if (_dictation_composing && ic != null)
+      ic.finishComposingText();
+    _dictation_composing = false;
+  }
+
+  void toggle_dictation()
+  {
+    if (_dictation.is_active())
+    {
+      _dictation.stop();
+      return;
+    }
+    if (VERSION.SDK_INT >= 23 && checkSelfPermission(
+          android.Manifest.permission.RECORD_AUDIO)
+        != android.content.pm.PackageManager.PERMISSION_GRANTED)
+    {
+      Intent intent = new Intent(this, MicrophonePermissionActivity.class);
+      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+      startActivity(intent);
+      return;
+    }
+    _dictation.start(_config.dictation_url, _config.dictation_token);
+  }
+
+  public class Receiver implements KeyEventHandler.IReceiver, Dictation.Callback,
          KeyValue.Stateful.Symbol_provider, DictionarySwitcher.Callback
   {
     public void handle_event_key(KeyValue.Event ev)
@@ -517,7 +556,9 @@ public class Keyboard2 extends InputMethodService
           break;
 
         case SWITCH_VOICE_TYPING:
-          if (!VoiceImeSwitcher.switch_to_voice_ime(Keyboard2.this, get_imm(),
+          if (_config.dictation_url.length() > 0)
+            toggle_dictation();
+          else if (!VoiceImeSwitcher.switch_to_voice_ime(Keyboard2.this, get_imm(),
                 Config.globalPrefs()))
             _config.shouldOfferVoiceTyping = false;
           break;
@@ -560,6 +601,53 @@ public class Keyboard2 extends InputMethodService
     public Handler getHandler()
     {
       return _handler;
+    }
+
+    public void before_key_up(KeyValue key)
+    {
+      // Typing ends dictation. What was said so far is kept.
+      if (_dictation.is_active()
+          && !(key.getKind() == KeyValue.Kind.Event
+            && key.getEvent() == KeyValue.Event.SWITCH_VOICE_TYPING))
+      {
+        end_dictation_composing();
+        _dictation.cancel();
+      }
+    }
+
+    public void dictation_started()
+    {
+      _keyboard_layout_view.set_dictation_state(true);
+    }
+
+    public void dictation_partial(String text)
+    {
+      InputConnection ic = getCurrentInputConnection();
+      if (ic == null || text.length() == 0)
+        return;
+      if (!_dictation_composing)
+        _dictation_space = _keyeventhandler.needs_space_before();
+      _dictation_composing = true;
+      ic.setComposingText((_dictation_space ? " " : "") + text, 1);
+    }
+
+    public void dictation_final(String text)
+    {
+      if (text.length() == 0)
+        return;
+      if (!_dictation_composing)
+        _dictation_space = _keyeventhandler.needs_space_before();
+      _dictation_composing = false;
+      _keyeventhandler.dictated((_dictation_space ? " " : "") + text + " ");
+    }
+
+    public void dictation_stopped(String error)
+    {
+      end_dictation_composing();
+      _keyboard_layout_view.set_dictation_state(false);
+      if (error != null)
+        Toast.makeText(Keyboard2.this,
+            getString(R.string.dictation_error, error), Toast.LENGTH_LONG).show();
     }
 
     public void set_suggestions(Suggestions suggestions)
