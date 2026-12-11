@@ -7,6 +7,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.SurroundingText;
 import java.util.List;
+import juloo.keyboard2.suggestions.Ranker;
 
 /** Keep track of the word being typed. This also tracks whether the selection
     is empty. */
@@ -35,6 +36,15 @@ public final class CurrentlyTypedWord
       word in chars. Equal to [0] when the cursor is at the end of the word. */
   int _w_cursor;
 
+  /** Estimation of the text before the cursor, used to find the previous
+      word. Only meaningful if [_before_valid] is true. */
+  StringBuilder _before = new StringBuilder();
+  boolean _before_valid = false;
+  /** Whether [_before] starts at the beginning of the text of the editor. */
+  boolean _before_complete = false;
+  /** Number of characters before the cursor that are asked to the editor. */
+  public static final int CONTEXT_LENGTH = 48;
+
   public CurrentlyTypedWord(Handler h, Callback cb)
   {
     _handler = h;
@@ -51,6 +61,15 @@ public final class CurrentlyTypedWord
     return _has_selection;
   }
 
+  /** The word before the current word. Returns [Ranker.SENTENCE_START] if
+      the current word starts a sentence and [null] if it is not known. */
+  public String prev_word()
+  {
+    if (!_before_valid || _has_selection)
+      return null;
+    return Ranker.previous_word(_before, _before_complete);
+  }
+
   /** The cursor position relative to the end of the word. */
   public int cursor_relative()
   {
@@ -65,6 +84,7 @@ public final class CurrentlyTypedWord
     _has_selection = e.initial_sel_start != e.initial_sel_end;
     _cursor = e.initial_sel_start;
     _w_cursor = 0;
+    _before_valid = false;
     if (!_has_selection)
     {
       set_current_word(e.initial_text_before_cursor);
@@ -78,6 +98,12 @@ public final class CurrentlyTypedWord
     if (!_enabled)
       return;
     _has_selection = false;
+    _before.append(s);
+    if (_before.length() > CONTEXT_LENGTH * 2)
+    {
+      _before.delete(0, _before.length() - CONTEXT_LENGTH);
+      _before_complete = false;
+    }
     type_chars(s);
     callback();
   }
@@ -99,6 +125,7 @@ public final class CurrentlyTypedWord
     {
       _cursor = newSelStart;
       _w_cursor += newSelStart - oldSelStart;
+      _before_valid = false;
       if (_w_cursor < -_w.length() || _w_cursor > 0)
         refresh_current_word();
     }
@@ -126,6 +153,10 @@ public final class CurrentlyTypedWord
   {
     if (!_enabled)
       return;
+    if (remove_before <= _before.length())
+      _before.setLength(_before.length() - remove_before);
+    else
+      _before_valid = false;
     int len = _w.length();
     int c = len + _w_cursor;
     _w.delete(Math.max(c - remove_before, 0), Math.max(Math.min(c + remove_after, len), 0));
@@ -195,15 +226,16 @@ public final class CurrentlyTypedWord
     if (_has_selection)
       set_current_word("");
     else if (VERSION.SDK_INT >= 31)
-      set_current_word(_ic.getSurroundingText(20, 20, 0));
+      set_current_word(_ic.getSurroundingText(CONTEXT_LENGTH, 20, 0));
     else
-      set_current_word(_ic.getTextBeforeCursor(20, 0));
+      set_current_word(_ic.getTextBeforeCursor(CONTEXT_LENGTH, 0));
   }
 
   /** Refresh the current word by immediately querying the editor. */
   void set_current_word(CharSequence text_before_cursor)
   {
     _w.setLength(0);
+    set_before(text_before_cursor);
     if (text_before_cursor == null)
       return;
     int saved_cursor = _cursor;
@@ -217,14 +249,30 @@ public final class CurrentlyTypedWord
   {
     _w.setLength(0);
     if (st == null)
+    {
+      set_before(null);
       return;
+    }
     int saved_cursor = _cursor;
     int st_sel = st.getSelectionStart();
     CharSequence st_text = st.getText();
+    set_before(st_text.subSequence(0, st_sel));
     type_chars(st_text, 0, st_sel);
     _w_cursor = -append_chars(st_text, st_sel, st_text.length());
     _cursor = saved_cursor;
     callback();
+  }
+
+  /** Set the text before the cursor to what was returned by the editor.
+      [null] if it is not known. */
+  void set_before(CharSequence text)
+  {
+    _before.setLength(0);
+    _before_valid = (text != null);
+    if (text == null)
+      return;
+    _before.append(text);
+    _before_complete = text.length() < CONTEXT_LENGTH;
   }
 
   /** Wait some time to let the editor finishes reacting to changes and call

@@ -31,8 +31,11 @@ public final class TouchModel
   /** Statistics are scaled down when the count goes over this value, this
       makes old touches count less than recent ones. */
   static final double MAX_N = 300.;
-  /** Touches further than this from the key are ignored when learning. */
-  static final double OUTLIER_DIST = 1.6;
+  /** Touches further than this from where the key is expected to be touched
+      are ignored when learning. A touch at the center of a neighbour key is at
+      distance [1], it says nothing about where the meant key is usually
+      touched. */
+  static final double OUTLIER_DIST = 0.85;
   /** Spread used for choosing the key under a touch. It is fixed to bound how
       far the limit between two keys can move. */
   static final double HIT_SIGMA = 0.30;
@@ -167,11 +170,13 @@ public final class TouchModel
     KeyGrid.Box b = grid.for_letter(letter);
     if (b == null)
       return;
+    Profile p = profile(grid.profile);
     double dx = (x - b.cx()) / grid.unit_w;
     double dy = (y - b.cy()) / grid.unit_h;
-    if (dx * dx + dy * dy > OUTLIER_DIST * OUTLIER_DIST)
+    double ex = dx - p.dx(b.letter), ey = dy - p.dy(b.letter);
+    if (ex * ex + ey * ey > OUTLIER_DIST * OUTLIER_DIST)
       return;
-    profile(grid.profile).observe(b.letter, dx, dy, weight);
+    p.observe(b.letter, dx, dy, weight);
     dirty = true;
   }
 

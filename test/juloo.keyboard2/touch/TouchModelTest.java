@@ -143,4 +143,67 @@ public class TouchModelTest
     assertEquals(m.profile("test").sigma_x(), m2.profile("test").sigma_x(), 1e-9);
     assertEquals(0., TouchModel.deserialize("garbage\n\n").profile("test").count(), 0.);
   }
+
+  /** Typing 'g' at its center and having it corrected to 'h' must not teach
+      that 'h' is touched one key to the left. */
+  @Test
+  public void learner_ignores_distant_taps()
+  {
+    KeyGrid g = qwerty();
+    TouchModel m = new TouchModel();
+    TouchLearner l = new TouchLearner(m);
+    for (int i = 0; i < 20; i++)
+    {
+      for (char c : "tge".toCharArray())
+      {
+        KeyGrid.Box b = g.for_letter(c);
+        l.typed("" + c, new Tap(g, b.cx(), b.cy(), b), null);
+      }
+      l.replaced("tge", "the");
+      l.typed(" ", null, null);
+    }
+    assertEquals(0., m.profile("test").dx('h'), 1e-9);
+    assertEquals(40., m.profile("test").count(), 1e-9);
+  }
+
+  @Test
+  public void learner_labels()
+  {
+    KeyGrid g = qwerty();
+    TouchModel m = new TouchModel();
+    TouchLearner l = new TouchLearner(m);
+    KeyGrid.Box bg = g.for_letter('g'), bh = g.for_letter('h');
+    // 'g' typed on the side of 'h', erased, then 'h' typed.
+    Tap miss = new Tap(g, bg.right - 0.1f * W, bg.cy(), bg);
+    l.typed("g", miss, null);
+    l.erased();
+    l.typed("h", new Tap(g, bh.cx(), bh.cy(), bh), null);
+    l.typed("i", null, null);
+    assertEquals(0., m.profile("test").count(), 0.);
+    // Nothing is learned from a word that is not in the dictionary.
+    TouchLearner.Dictionary none = new TouchLearner.Dictionary()
+    {
+      public boolean is_known(String w) { return false; }
+    };
+    l.typed(" ", null, none);
+    assertEquals(0., m.profile("test").count(), 0.);
+    TouchLearner.Dictionary all = new TouchLearner.Dictionary()
+    {
+      public boolean is_known(String w) { return true; }
+    };
+    l.typed("g", miss, all);
+    l.erased();
+    l.typed("h", new Tap(g, bh.cx(), bh.cy(), bh), all);
+    l.typed(" ", null, all);
+    // The tap on 'h' and half of the erased tap.
+    assertEquals(1.5, m.profile("test").count(), 1e-9);
+    assertTrue(m.profile("test").dx('h') < 0.);
+    // An undone replacement teaches nothing.
+    double before = m.profile("test").count();
+    l.typed("g", miss, all);
+    l.replaced("g", "h");
+    l.undone();
+    l.typed("x", null, all);
+    assertEquals(before, m.profile("test").count(), 1e-9);
+  }
 }

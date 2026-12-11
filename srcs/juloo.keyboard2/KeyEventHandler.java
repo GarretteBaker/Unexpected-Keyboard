@@ -74,9 +74,6 @@ public final class KeyEventHandler
   public void selection_updated(int oldSelStart, int newSelStart, int newSelEnd)
   {
     _autocap.selection_updated(oldSelStart, newSelStart);
-    // The cursor moved for an other reason than typing.
-    if (newSelStart != newSelEnd || newSelStart != _typedword._cursor)
-      _learner.reset();
     _typedword.selection_updated(oldSelStart, newSelStart, newSelEnd);
   }
 
@@ -152,7 +149,12 @@ public final class KeyEventHandler
   @Override
   public TouchModel.LetterPrior letter_prior()
   {
-    return null;
+    final int system_mods =
+      KeyEvent.META_CTRL_ON | KeyEvent.META_ALT_ON | KeyEvent.META_META_ON;
+    if (!_suggestions.is_enabled() || _typedword.is_selection_not_empty()
+        || _typedword.cursor_relative() != 0 || (_meta_state & system_mods) != 0)
+      return null;
+    return _suggestions.letter_prior(_typedword.get(), _typedword.prev_word());
   }
 
   /** Dictionary used to check finished words or [null]. */
@@ -195,7 +197,8 @@ public final class KeyEventHandler
   @Override
   public void currently_typed_word(String word)
   {
-    _suggestions.currently_typed_word(word, _learner.taps_for(word));
+    _suggestions.currently_typed_word(word, _learner.taps_for(word),
+        _typedword.prev_word());
   }
 
   public void dictionary_changed()
@@ -598,6 +601,7 @@ public final class KeyEventHandler
   void handle_space_bar()
   {
     if (_config.space_bar_auto_complete && _suggestions.count > 0
+        && _suggestions.autocorrect_ok
         && !_typedword.is_selection_not_empty()
         && _typedword.cursor_relative() == 0
         && _last_action == LastAction.OTHER)

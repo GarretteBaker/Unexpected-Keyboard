@@ -141,7 +141,7 @@ public class Keyboard2 extends InputMethodService
     _config.touch_store = new TouchStore(this);
     _config.touch_model = _config.touch_store.load();
     Receiver recvr = this.new Receiver();
-    _suggestions = new Suggestions(recvr, _config);
+    _suggestions = new Suggestions(recvr, _config, getAssets());
     _keyeventhandler = new KeyEventHandler(_config, recvr, _suggestions);
     KeyValue.Stateful._handler = recvr;
     _config.handler = _keyeventhandler;
