@@ -10,6 +10,9 @@ import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InputConnection;
 import java.util.Iterator;
 import juloo.keyboard2.suggestions.Suggestions;
+import juloo.keyboard2.touch.Tap;
+import juloo.keyboard2.touch.TouchLearner;
+import juloo.keyboard2.touch.TouchModel;
 
 public final class KeyEventHandler
   implements Config.IKeyEventHandler,
@@ -34,6 +37,10 @@ public final class KeyEventHandler
   /** Remember the action that was handled. This is used by autocorrect. */
   LastAction _last_action = null;
   LastAction _next_last_action = null;
+  /** Remember the taps that typed the current word. */
+  TouchLearner _learner;
+  /** The tap that caused the current [key_up] or [null]. */
+  Tap _pending_tap = null;
 
   public KeyEventHandler(Config conf, IReceiver recv, Suggestions sg)
   {
@@ -45,6 +52,7 @@ public final class KeyEventHandler
     _mods = Pointers.Modifiers.EMPTY;
     _suggestions = sg;
     _typedword = new CurrentlyTypedWord(handler, this);
+    _learner = new TouchLearner(conf.touch_model);
   }
 
   /** Editing just started. */
@@ -54,6 +62,9 @@ public final class KeyEventHandler
     _autocap.started(_config, ic);
     _typedword.started(_config, ic);
     _suggestions.started();
+    _learner = new TouchLearner(_config.touch_model);
+    _learner.set_enabled(_config.touch_offsets
+        && !_config.editor_config.is_password);
     _move_cursor_force_fallback =
       _config.editor_config.should_move_cursor_force_fallback;
     _last_action = null;
@@ -63,6 +74,9 @@ public final class KeyEventHandler
   public void selection_updated(int oldSelStart, int newSelStart, int newSelEnd)
   {
     _autocap.selection_updated(oldSelStart, newSelStart);
+    // The cursor moved for an other reason than typing.
+    if (newSelStart != newSelEnd || newSelStart != _typedword._cursor)
+      _learner.reset();
     _typedword.selection_updated(oldSelStart, newSelStart, newSelEnd);
   }
 
@@ -122,6 +136,29 @@ public final class KeyEventHandler
     }
     update_meta_state(old_mods);
     _last_action = _next_last_action;
+    if (_config.touch_log && _config.touch_store != null
+        && !_config.editor_config.is_password)
+      _config.touch_store.log(_pending_tap,
+          (_pending_tap != null) ? "tap" : "key", key.toString());
+    _pending_tap = null;
+  }
+
+  @Override
+  public void tap(Tap tap)
+  {
+    _pending_tap = tap;
+  }
+
+  @Override
+  public TouchModel.LetterPrior letter_prior()
+  {
+    return null;
+  }
+
+  /** Dictionary used to check finished words or [null]. */
+  TouchLearner.Dictionary learner_dictionary()
+  {
+    return _suggestions.is_enabled() ? _suggestions : null;
   }
 
   @Override
@@ -142,6 +179,7 @@ public final class KeyEventHandler
       text = text + " ";
     String old = _typedword.get();
     int cur_rel = _typedword.cursor_relative();
+    _learner.replaced(old, text.trim());
     replace_surrounding_text(old.length() + cur_rel, -cur_rel, text);
     last_replaced_word = old;
     last_replacement_word_len = text.length();
@@ -157,13 +195,13 @@ public final class KeyEventHandler
   @Override
   public void currently_typed_word(String word)
   {
-    _suggestions.currently_typed_word(word);
+    _suggestions.currently_typed_word(word, _learner.taps_for(word));
   }
 
   public void dictionary_changed()
   {
     // Refresh the suggestions immediately after dictionary changed.
-    _suggestions.currently_typed_word(_typedword.get());
+    currently_typed_word(_typedword.get());
   }
 
   /** Update [_mods] to be consistent with the [mods], sending key events if
@@ -253,6 +291,10 @@ public final class KeyEventHandler
           KeyEvent.FLAG_SOFT_KEYBOARD | KeyEvent.FLAG_KEEP_TOUCH_MODE));
     if (eventAction == KeyEvent.ACTION_UP)
     {
+      if (eventCode == KeyEvent.KEYCODE_DEL && metaState == 0)
+        _learner.erased();
+      else if (!KeyEvent.isModifierKey(eventCode))
+        _learner.reset();
       _autocap.event_sent(eventCode, metaState);
       _typedword.event_sent(eventCode, metaState);
     }
@@ -264,6 +306,7 @@ public final class KeyEventHandler
     if (conn == null)
       return;
     _autocap.typed(text);
+    _learner.typed(text, _pending_tap, learner_dictionary());
     _typedword.typed(text);
     conn.commitText(text, 1);
   }
@@ -576,6 +619,7 @@ public final class KeyEventHandler
     if (_last_action == LastAction.SUGGESTION_ENTERED
         && last_replaced_word != null)
     {
+      _learner.undone();
       replace_surrounding_text(last_replacement_word_len, 0, last_replaced_word + " ");
       last_replaced_word = null;
       _next_last_action = LastAction.SUGGESTION_UNDO;

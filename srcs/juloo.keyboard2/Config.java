@@ -13,6 +13,9 @@ import juloo.keyboard2.dict.Dictionaries;
 import juloo.keyboard2.prefs.CustomExtraKeysPreference;
 import juloo.keyboard2.prefs.ExtraKeysPreference;
 import juloo.keyboard2.prefs.LayoutsPreference;
+import juloo.keyboard2.touch.Tap;
+import juloo.keyboard2.touch.TouchModel;
+import juloo.keyboard2.touch.TouchStore;
 
 public final class Config
 {
@@ -77,6 +80,17 @@ public final class Config
   public int clipboard_history_duration;
   public boolean space_bar_auto_complete;
   public boolean physical_keyboard_hide;
+  /** Move the limits between letter keys according to where the user
+      usually touches the screen. */
+  public boolean touch_offsets;
+  /** Rank suggestions using the position of the touches. */
+  public boolean touch_suggestions;
+  /** Favor the letters that are likely to come next. */
+  public boolean touch_dynamic_targets;
+  /** Suggest the next word after a space. */
+  public boolean next_word_suggestions;
+  /** Write every touch to a file on the device. */
+  public boolean touch_log;
 
   // Dynamically set
   /** Configuration options implied by the connected editor. */
@@ -92,6 +106,10 @@ public final class Config
   /** Whether to show the dictionary switching button in the candidates view. */
   public boolean should_show_dictionary_switch = false;
   public IKeyEventHandler handler;
+  /** Where the user touches the keys. Never [null]. */
+  public TouchModel touch_model = new TouchModel();
+  /** Might be [null]. */
+  public TouchStore touch_store = null;
   public boolean orientation_landscape = false;
   public boolean foldable_unfolded = false;
   public boolean wide_screen = false;
@@ -203,6 +221,11 @@ public final class Config
     clipboard_history_duration = Integer.parseInt(_prefs.getString("clipboard_history_duration", "5"));
     space_bar_auto_complete = _prefs.getBoolean("space_bar_auto_complete", false);
     physical_keyboard_hide = _prefs.getString("physical_keyboard_behavior", "hide").equals("hide");
+    touch_offsets = _prefs.getBoolean("touch_offsets", true);
+    touch_suggestions = _prefs.getBoolean("touch_suggestions", true);
+    touch_dynamic_targets = _prefs.getBoolean("touch_dynamic_targets", true);
+    next_word_suggestions = _prefs.getBoolean("next_word_suggestions", true);
+    touch_log = _prefs.getBoolean("touch_log", false);
     float screen_width_dp = dm.widthPixels / dm.density;
     wide_screen = screen_width_dp >= WIDE_DEVICE_THRESHOLD;
     split_layout = get_split_layout();
@@ -338,6 +361,10 @@ public final class Config
     public void key_up(KeyValue value, Pointers.Modifiers mods);
     public void mods_changed(Pointers.Modifiers mods);
     public void suggestion_entered(String text);
+    /** A key was tapped. Called right before [key_up]. */
+    public void tap(Tap tap);
+    /** Probability of the letters that might be typed next or [null]. */
+    public TouchModel.LetterPrior letter_prior();
   }
 
   /** Config migrations. */

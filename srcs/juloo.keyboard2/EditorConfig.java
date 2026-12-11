@@ -39,6 +39,9 @@ public final class EditorConfig
   /** Suggestions. */
   // Doesn't override [_config.suggestions_enabled].
   public boolean should_show_candidates_view;
+  /** Whether the editor is a password field. Nothing is learned or logged
+      from it. */
+  public boolean is_password = false;
 
   public EditorConfig() {}
 
@@ -101,6 +104,7 @@ public final class EditorConfig
     initial_sel_end = info.initialSelEnd;
     /* Suggestions */
     should_show_candidates_view = CandidatesView.should_show(info);
+    is_password = _is_password(info);
   }
 
   String actionLabel_of_imeAction(int action, Resources res)
@@ -119,6 +123,22 @@ public final class EditorConfig
       default: return null;
     }
     return res.getString(id);
+  }
+
+  static boolean _is_password(EditorInfo info)
+  {
+    int variation = info.inputType & InputType.TYPE_MASK_VARIATION;
+    switch (info.inputType & InputType.TYPE_MASK_CLASS)
+    {
+      case InputType.TYPE_CLASS_TEXT:
+        return variation == InputType.TYPE_TEXT_VARIATION_PASSWORD
+          || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+          || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD;
+      case InputType.TYPE_CLASS_NUMBER:
+        return variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD;
+      default:
+        return false;
+    }
   }
 
   boolean _should_move_cursor_force_fallback(EditorInfo info)

@@ -179,6 +179,8 @@ public final class Pointers implements Handler.Callback
     {
       clearLatched();
       removePtr(ptr);
+      if (ptr.gesture == null && !ptr.long_pressed)
+        _handler.onPointerTap(ptr.key, ptr.downX, ptr.downY);
       _handler.onPointerUp(ptr_value, ptr.modifiers);
     }
   }
@@ -199,7 +201,12 @@ public final class Pointers implements Handler.Callback
     return false;
   }
 
-  public void onTouchDown(float x, float y, int pointerId, KeyboardData.Key key)
+  /** [key] is the key that will be typed if the pointer doesn't move.
+      [swipe_key] is the key that will be used if the pointer swipes, it is the
+      key that is drawn under the pointer. It might be [null] or equal to
+      [key]. */
+  public void onTouchDown(float x, float y, int pointerId, KeyboardData.Key key,
+      KeyboardData.Key swipe_key)
   {
     // Ignore new presses while a sliding key is active. On some devices, ghost
     // touch events can happen while the pointer travels on top of other keys.
@@ -210,6 +217,7 @@ public final class Pointers implements Handler.Callback
     Modifiers mods = getModifiers(isOtherPointerDown());
     KeyValue value = _handler.modifyKey(key.keys[0], mods);
     Pointer ptr = make_pointer(pointerId, key, value, x, y, mods);
+    ptr.swipe_key = swipe_key;
     _ptrs.add(ptr);
     startLongPress(ptr);
     _handler.onPointerDown(value, false);
@@ -300,6 +308,13 @@ public final class Pointers implements Handler.Callback
       if (ptr.gesture == null)
       { // Gesture starts
 
+        // Swipes are relative to the key that is drawn under the pointer.
+        if (ptr.swipe_key != null && ptr.swipe_key != ptr.key)
+        {
+          ptr.key = ptr.swipe_key;
+          ptr.value = _handler.modifyKey(ptr.key.keys[0], ptr.modifiers);
+          ptr.flags = (ptr.value == null) ? 0 : pointer_flags_of_kv(ptr.value);
+        }
         ptr.gesture = new Gesture(direction);
         KeyValue new_value = getNearestKeyAtDirection(ptr, direction);
         if (new_value != null)
@@ -442,6 +457,7 @@ public final class Pointers implements Handler.Callback
     if (ptr.hasFlagsAny(FLAG_P_LATCHED) || ptr.value == null)
       return;
     // Key is long-pressable
+    ptr.long_pressed = true;
     KeyValue kv = KeyModifier.modify_long_press(ptr.value);
     if (!kv.equals(ptr.value))
     {
@@ -541,7 +557,11 @@ public final class Pointers implements Handler.Callback
     /** -1 when latched. */
     public int pointerId;
     /** The Key pressed by this Pointer */
-    public final KeyboardData.Key key;
+    public KeyboardData.Key key;
+    /** Replaces [key] when the pointer starts swiping. Might be [null]. */
+    public KeyboardData.Key swipe_key = null;
+    /** Whether the long press timeout was reached. */
+    public boolean long_pressed = false;
     /** Gesture state, see [Gesture]. [null] means the pointer has not moved out of the center region. */
     public Gesture gesture;
     /** Selected value with [modifiers] applied. */
@@ -823,6 +843,11 @@ public final class Pointers implements Handler.Callback
         press or a swipe to a different value. Down events are not paired with
         up events. */
     public void onPointerDown(KeyValue k, boolean isSwipe);
+
+    /** A key was pressed and released without swiping or long pressing.
+        [x, y] is the position where the pointer went down. Called right
+        before [onPointerUp]. */
+    public void onPointerTap(KeyboardData.Key key, float x, float y);
 
     /** Key is released. [k] is the key that was returned by
         [modifySelectedKey] or [modifySelectedKey]. */

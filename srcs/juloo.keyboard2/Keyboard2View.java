@@ -17,8 +17,12 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.WindowMetrics;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import juloo.keyboard2.touch.KeyGrid;
+import juloo.keyboard2.touch.Tap;
+import juloo.keyboard2.touch.TouchModel;
 
 public class Keyboard2View extends View
   implements View.OnTouchListener, Pointers.IPointerEventHandler
@@ -52,6 +56,10 @@ public class Keyboard2View extends View
 
   private Theme _theme;
   private Theme.Computed _tc;
+
+  /** Position of the keys on screen. Computed in [onMeasure], might be
+      [null]. */
+  private KeyGrid _grid = null;
 
   private static RectF _tmpRect = new RectF();
 
@@ -208,9 +216,10 @@ public class Keyboard2View extends View
         p = event.getActionIndex();
         float tx = event.getX(p);
         float ty = event.getY(p);
-        KeyboardData.Key key = getKeyAtPosition(tx, ty);
+        KeyboardData.Key drawn_key = getKeyAtPosition(tx, ty);
+        KeyboardData.Key key = resolve_key(tx, ty, drawn_key);
         if (key != null)
-          _pointers.onTouchDown(tx, ty, event.getPointerId(p), key);
+          _pointers.onTouchDown(tx, ty, event.getPointerId(p), key, drawn_key);
         break;
       case MotionEvent.ACTION_MOVE:
         for (p = 0; p < event.getPointerCount(); p++)
@@ -258,6 +267,63 @@ public class Keyboard2View extends View
     return null;
   }
 
+  /** The key that a touch is meant for. This is not always the key drawn at
+      this position: touches that are on no key go to the nearest key and the
+      limits between letter keys move, see [TouchModel.resolve]. */
+  private KeyboardData.Key resolve_key(float tx, float ty,
+      KeyboardData.Key drawn_key)
+  {
+    if (_grid == null)
+      return drawn_key;
+    TouchModel.LetterPrior prior = _config.touch_dynamic_targets ?
+      _config.handler.letter_prior() : null;
+    KeyGrid.Box b = _config.touch_model.resolve(_grid, tx, ty,
+        _config.touch_offsets, prior);
+    return (b == null) ? drawn_key : (KeyboardData.Key)b.key;
+  }
+
+  private void compute_key_grid()
+  {
+    ArrayList<KeyGrid.Box> boxes = new ArrayList<KeyGrid.Box>();
+    float y = _config.marginTop;
+    for (KeyboardData.Row row : _keyboard.rows)
+    {
+      y += row.shift * _tc.row_height;
+      float bottom = y + row.height * _tc.row_height;
+      float x = _marginLeft;
+      for (KeyboardData.Key key : row.keys)
+      {
+        x += key.shift * _keyWidth;
+        float right = x + key.width * _keyWidth;
+        KeyValue kv = key.keys[0];
+        int letter = 0;
+        if (kv != null && kv.getKind() == KeyValue.Kind.Char
+            && Character.isLetter(kv.getChar()))
+          letter = Character.toLowerCase(kv.getChar());
+        boxes.add(new KeyGrid.Box(x, y, right, bottom, letter, key));
+        x = right;
+      }
+      y = bottom;
+    }
+    // Offsets are different for each way of holding the device.
+    String profile = String.valueOf(_keyboard.name)
+      + (_config.orientation_landscape ? ":landscape" : ":portrait")
+      + (_config.foldable_unfolded ? ":unfolded" : "");
+    _grid = new KeyGrid(boxes, _keyWidth, _tc.row_height, profile);
+  }
+
+  public void onPointerTap(KeyboardData.Key key, float x, float y)
+  {
+    if (_grid == null)
+      return;
+    for (KeyGrid.Box b : _grid.boxes)
+      if (b.key == key)
+      {
+        _config.handler.tap(new Tap(_grid, x, y, b));
+        return;
+      }
+  }
+
   private void vibrate()
   {
     VibratorCompat.vibrate(this, _config, VibratorCompat.Mode.TAP);
@@ -273,6 +339,7 @@ public class Keyboard2View extends View
     _marginBottom = _config.margin_bottom + _insets_bottom;
     _keyWidth = (width - _marginLeft - _marginRight) / _keyboard.keysWidth;
     _tc = new Theme.Computed(_theme, _config, _keyWidth, _keyboard);
+    compute_key_grid();
     // Compute the size of labels based on the width or the height of keys. The
     // margin around keys is taken into account. Keys normal aspect ratio is
     // assumed to be 3/2 for a 10 columns layout. It's generally more, the

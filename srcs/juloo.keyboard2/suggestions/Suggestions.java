@@ -7,10 +7,12 @@ import juloo.keyboard2.dict.Dictionaries;
 import juloo.keyboard2.Config;
 import juloo.keyboard2.ComposeKey;
 import juloo.keyboard2.ComposeKeyData;
+import juloo.keyboard2.touch.Tap;
+import juloo.keyboard2.touch.TouchLearner;
 
 /** Keep track of the word being typed and provide suggestions for
     [CandidatesView]. */
-public final class Suggestions
+public final class Suggestions implements TouchLearner.Dictionary
 {
   Callback _callback;
   Config _config;
@@ -37,7 +39,26 @@ public final class Suggestions
     clear();
   }
 
-  public void currently_typed_word(String word)
+  /** Whether suggestions are shown for the current editor. */
+  public boolean is_enabled()
+  {
+    return _enabled && _config.suggestions_enabled
+      && _config.current_dictionary != null;
+  }
+
+  /** Whether [word] is in the current dictionary. */
+  @Override
+  public boolean is_known(String word)
+  {
+    Cdict dict = _config.current_dictionary;
+    if (dict == null)
+      return false;
+    word = apply_substitutions(word);
+    return dict.find(word).found || dict.find(word.toLowerCase()).found;
+  }
+
+  /** [taps] are the taps that typed [word] or [null]. */
+  public void currently_typed_word(String word, Tap[] taps)
   {
     if (!_enabled)
       return;

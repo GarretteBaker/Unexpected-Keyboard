@@ -32,6 +32,7 @@ import juloo.keyboard2.dict.DictionarySwitcher;
 import juloo.keyboard2.prefs.LayoutsPreference;
 import juloo.keyboard2.suggestions.CandidatesView;
 import juloo.keyboard2.suggestions.Suggestions;
+import juloo.keyboard2.touch.TouchStore;
 
 public class Keyboard2 extends InputMethodService
   implements SharedPreferences.OnSharedPreferenceChangeListener
@@ -137,6 +138,8 @@ public class Keyboard2 extends InputMethodService
     Config.initGlobalConfig(prefs, getResources(),
         _foldStateTracker.isUnfolded(), _dictionaries);
     _config = Config.globalConfig();
+    _config.touch_store = new TouchStore(this);
+    _config.touch_model = _config.touch_store.load();
     Receiver recvr = this.new Receiver();
     _suggestions = new Suggestions(recvr, _config);
     _keyeventhandler = new KeyEventHandler(_config, recvr, _suggestions);
@@ -374,11 +377,22 @@ public class Keyboard2 extends InputMethodService
   {
     super.onFinishInputView(finishingInput);
     _keyboard_layout_view.reset();
+    _config.touch_store.save(_config.touch_model);
+    _config.touch_store.close_log();
   }
 
   @Override
   public void onSharedPreferenceChanged(SharedPreferences _prefs, String _key)
   {
+    // Set by the settings activity to forget the learned touch positions.
+    if ("touch_model_reset".equals(_key))
+    {
+      _config.touch_model.clear();
+      _config.touch_store.save(_config.touch_model);
+      return;
+    }
+    if ("touch_log".equals(_key) && !_prefs.getBoolean("touch_log", false))
+      _config.touch_store.delete_log();
     refresh_config();
     _keyboard_layout_view.setKeyboard(current_layout());
   }
